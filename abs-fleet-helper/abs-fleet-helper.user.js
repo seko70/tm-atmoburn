@@ -9,7 +9,7 @@
 // @match          https://*.atmoburn.com/fleet.php*
 // @match          https://*.atmoburn.com/fleet/*
 // @grant          none
-// @version        5.1.0
+// @version        5.1.1
 // ==/UserScript==
 
 // version 1.0 - init
@@ -98,7 +98,7 @@ function select_changed() {
             hide_target_table(1);
             let clock = null;
             while (!clock || clock.trim() === '') {
-                clock = prompt("o'Horizontal direction (clock, 1-12, like 3, or 3.5, etc):", "12");
+                clock = prompt("Horizontal direction (clock, 1-12, like 3, or 3.5, etc):", "12");
                 if (clock === null) return;
             }
             let distance = null;
@@ -109,7 +109,7 @@ function select_changed() {
             distance = fixDistance(distance);
             let vdeg = null;
             while (vdeg == null) {
-                vdeg = prompt("o'Vertical direction (degrees, -90 to 90):", "0");
+                vdeg = prompt("Vertical direction (degrees, -90 to 90):", "0");
                 if (vdeg === null) return;
             }
             const hangle = clock_to_angle_rad(clock.trim());
