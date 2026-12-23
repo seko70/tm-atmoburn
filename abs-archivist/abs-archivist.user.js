@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - Archivist
 // @namespace    sk.seko
 // @license      MIT
-// @version      0.26.3
+// @version      0.26.4
 // @description  Parses and stores various entities while browsing AtmoBurn; see Tampermonkey menu for some actions; see abs-awacs for in-game UI
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-archivist/abs-archivist.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-archivist/abs-archivist.user.js
@@ -424,7 +424,7 @@
             return null;
         }
         w = await response.json();
-        if (!w) {
+        if (!w || !w.system) {
             xerror(`fetchWorldInfo(id=${wid}) - no data; unexplored or empire explored?`);
             return null;
         }
@@ -1306,7 +1306,7 @@
     (async () => {
         try {
             const urlstr = document.URL;
-            // xdebug(`Processing url=${urlstr}`);
+            xdebug(`Processing url=${urlstr}`);
             if (urlstr.match(/atmoburn\.com\/overview\.php\?view=2/i)) {
                 xlog(`Fleet Overview: ${urlstr}`);
                 setTimeout(safeAsync(parseMyFleetsOverview), 100);
