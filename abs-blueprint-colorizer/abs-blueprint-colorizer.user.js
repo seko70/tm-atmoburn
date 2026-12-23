@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - Blueprints Colorizer
 // @namespace    sk.seko
 // @license      MIT
-// @version      0.14.0
+// @version      0.14.1
 // @description  Parses and highlights best/worst/most effective blueprints (per attribute)
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-blueprint-colorizer/abs-blueprint-colorizer.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-blueprint-colorizer/abs-blueprint-colorizer.user.js
@@ -302,8 +302,8 @@
 
         function getWorseFacility(bp1, bp2) {
             return getWorseOf(bp1, bp2,
-                [bp1.capacity?.val, bp1.quality?.val, bp2.costpw?.val],
-                [bp2.capacity?.val, bp2.quality?.val, bp1.costpw?.val]
+                [/*bp1.capacity?.val, */bp1.quality?.val, bp2.costpw?.val],
+                [/*bp2.capacity?.val, */bp2.quality?.val, bp1.costpw?.val]
             );
         }
 
