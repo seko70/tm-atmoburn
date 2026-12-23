@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS
 // @namespace    sk.seko
 // @license      MIT
-// @version      0.21.5
+// @version      0.21.6
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs.user.js
@@ -94,6 +94,7 @@ a.icon { text-decoration: none !important; }
 .cfgreen { color: ${MY_GREEN}; }
 .cfgray { color: ${MY_GRAY}; }
 .cfred { color: ${MY_RED}; }
+.cfblack { color: ${MY_BLACK}; }
 .cfyellow { color: ${MY_YELLOW}; }
 .cborgange { color: ${MY_ORANGE}; }
 .tg {
@@ -184,7 +185,11 @@ a.icon { text-decoration: none !important; }
 
     function _modifyFilter(table, field, value, isOn) {
         const filterOp = isOn ? table.addFilter : table.removeFilter;
-        filterOp(field, "!=", value);
+        if (field === "ts") {
+            filterOp(field, ">", now - value * 60_000);
+        } else {
+            filterOp(field, "!=", value);
+        }
     }
 
     function _setButtonState(btn, state) {
@@ -235,6 +240,10 @@ a.icon { text-decoration: none !important; }
         _setupFilter(doc, table, "cbfFleet", "type", Type.Fleet, typeFilterDisabled);
         _setupFilter(doc, table, "cbfRP", "type", Type.RP, typeFilterDisabled);
         _setupFilter(doc, table, "cbfWH", "type", Type.WH, typeFilterDisabled);
+        // filter by timestamp
+        _setupFilter(doc, table, "cbf30d", "ts", 30*24*60, false);
+        _setupFilter(doc, table, "cbf24h", "ts", 24*60, false);
+        _setupFilter(doc, table, "cbf6h", "ts", 6*60, false);
     }
 
     async function setReferencePoint() {
@@ -270,6 +279,11 @@ a.icon { text-decoration: none !important; }
                     <button class="tg" id="cbfFleet" title="Hide fleets; use CTRL to show only fleets">${ICON.Fleet}</button>
                     <button class="tg" id="cbfRP" title="Hide rally points; use CTRL to show only rally points">${ICON.RP}</button>
                     <button class="tg" id="cbfWH" title="Hide wormholes; use CTRL to show only wormholes">${ICON.WH}</button>
+                </span>
+                <span id="filtersType">&nbsp;&nbsp;&nbsp;
+                    <button class="tg cfblack" id="cbf30d" title="Hide older than 30d">30d</button>
+                    <button class="tg cfred" id="cbf24h" title="Hide older than 24h">24h</button>
+                    <button class="tg cfyellow" id="cbf6h" title="Hide older than 6h">6h</button>
                 </span>
                 <span id="filtersType">&nbsp;&nbsp;&nbsp;
                     <button class="tg" id="exportCSV" title="Export current view to CSV file">CSV</button>
@@ -488,10 +502,10 @@ a.icon { text-decoration: none !important; }
 
     function getTimeColor(totalMinutes) {
         const absMinutes = Math.abs(totalMinutes);
-        if (absMinutes <= 30) return MY_GREEN;
-        if (absMinutes <= 3 * 60) return MY_GRAY;
+        if (absMinutes <= 60) return MY_GREEN;
+        if (absMinutes <= 6 * 60) return MY_GRAY;
         if (absMinutes <= 24 * 60) return MY_ORANGE;
-        if (absMinutes <= 7 * 24 * 60) return MY_RED;
+        if (absMinutes <= 30 * 24 * 60) return MY_RED;
         return "black";
     }
 
