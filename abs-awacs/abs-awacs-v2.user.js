@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.1
+// @version      2.0.2
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -58,7 +58,7 @@
     const ICON = {Colony: "👥", Fleet: "🛰️", WH: "🌀", RP: "🧾", Navigate: "🧭", Launch: "🚀️", Reference: "👆", Edit: "🖉", Map: "🌌", Link: "🔗", Path: "⚓"};
 
     // ui profile
-    const DIALOG_PROFILES = {
+    const DOCK_PROFILES = {
         MY_COLS: {relFilter: 0, typeFilter: 0, colonies: 1, fleets: 0, rps: 0, whs: 0, rel: Relation.MY},
         ALL_COLS: {relFilter: 1, typeFilter: 0, colonies: 1, fleets: 0, rps: 0, whs: 0},
         MY_FLTS: {relFilter: 0, typeFilter: 0, colonies: 0, fleets: 1, rps: 0, whs: 0, rel: Relation.MY},
@@ -69,7 +69,7 @@
     }
 
     // dock style
-    const ABS_WINDOW_STYLE = `
+    const DOCK_STYLE = `
 #dock { font-family:Arial,sans-serif; background-color:${DARK2}; color:${MY_GRAY}; }
 * { margin:0; padding:0; box-sizing:border-box; }
 a { color:inherit; }
@@ -95,7 +95,6 @@ a.icon { text-decoration: none !important; }
 .cfred { color: ${MY_RED}; }
 .cfblack { color: ${MY_BLACK}; }
 .cfyellow { color: ${MY_YELLOW}; }
-.cborgange { color: ${MY_ORANGE}; }
 .tg {
   min-width: 30px; height: 22px; padding: 0 6px; background: ${DARK4};
   border-radius: 4px; border: 1px solid #999;
@@ -115,7 +114,7 @@ a.icon { text-decoration: none !important; }
     const host = document.createElement("div");
     const root = host.attachShadow({mode: "open"});
     const style = document.createElement("style");
-    style.textContent = GM_getResourceText("TABULATOR_CSS") + ABS_WINDOW_STYLE + `
+    style.textContent = GM_getResourceText("TABULATOR_CSS") + DOCK_STYLE + `
         :host { all: initial; color-scheme: dark; }
         #toggle, #dock { position: fixed; z-index: 2147483646; box-shadow: 0 6px 24px #0008; }
         #toggle { right: 16px; bottom: 16px; z-index: 2147483647; padding: 5px 11px;
@@ -242,20 +241,30 @@ a.icon { text-decoration: none !important; }
         dock.hidden = true;
         toggle.hidden = false;
     };
-    root.getElementById("reload").onclick = () => reloadDock(dialogProfile, true);
+    root.getElementById("reload").onclick = () => reloadDock(dockProfile, true);
     document.addEventListener("keydown", event => {
         if (event.key === "Escape" && !dock.hidden) closeDock();
     });
     toggle.onclick = () => {
         showDock();
-        table?.redraw(true);
+        const previousNow = now;
+        now = Date.now();
+        if (table) {
+            // Shift active cutoffs as well so their buttons can still remove them.
+            const filters = table.getFilters();
+            const ageFilters = filters.filter(f => f.field === "ts" && f.type === ">");
+            for (const filter of ageFilters) filter.value += now - previousNow;
+            if (ageFilters.length) table.setFilter(filters);
+            table.getRows().forEach(row => row.reformat());
+            table.redraw(true);
+        }
     };
 
     // --- AWACS ref point (lazy init)
     let refPoint = null;
 
-    // --- dialog profile (lazy init)
-    let dialogProfile = null;
+    // --- dock profile (lazy init)
+    let dockProfile = null;
 
     // --- Dexie DB
     const db = window.sharedDB;
@@ -265,19 +274,13 @@ a.icon { text-decoration: none !important; }
     // current date
     let now = Date.now();
 
-    // just log the message to console, with script name as a prefix
-    function xlog(...args) {
-        console.info('AWACS', ...args);
+    function escapeHtml(value) {
+        return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
     }
 
-    // same as xlog, but as a warning
     function xerror(msg, ...err) {
         console.warn('AWACS', msg, ...err);
-    }
-
-    // round to 2 decimal points
-    function round2(x) {
-        return Math.round(100 * x) / 100;
     }
 
     function _modifyFilter(table, field, value, isOn) {
@@ -297,7 +300,7 @@ a.icon { text-decoration: none !important; }
         const btn = doc.getElementById(elementId);
         if (!btn) return;
         if (disable) {
-            btn.style.visibility = 'hidden';
+            btn.hidden = true;
             return;
         }
         btn.addEventListener("click", (e) => {
@@ -323,16 +326,14 @@ a.icon { text-decoration: none !important; }
     }
 
     function setupGlobalFilters(doc, table) {
-        // global filter
-        //table.addFilter("dist", "<", 1000);
         // filter by relation
-        const relFilterDisabled = !dialogProfile.relFilter;
+        const relFilterDisabled = !dockProfile.relFilter;
         _setupFilter(doc, table, "cbfMe", "rel", Relation.MY, relFilterDisabled);
         _setupFilter(doc, table, "cbfFriend", "rel", Relation.Friend, relFilterDisabled);
         _setupFilter(doc, table, "cbfNeutral", "rel", Relation.Neutral, relFilterDisabled);
         _setupFilter(doc, table, "cbfEnemy", "rel", Relation.Enemy, relFilterDisabled);
         // filter by type
-        const typeFilterDisabled = !dialogProfile.typeFilter;
+        const typeFilterDisabled = !dockProfile.typeFilter;
         _setupFilter(doc, table, "cbfColony", "type", Type.Colony, typeFilterDisabled);
         _setupFilter(doc, table, "cbfFleet", "type", Type.Fleet, typeFilterDisabled);
         _setupFilter(doc, table, "cbfRP", "type", Type.RP, typeFilterDisabled);
@@ -346,10 +347,13 @@ a.icon { text-decoration: none !important; }
     async function setReferencePoint() {
         let val = window.prompt("Input global coordinates as reference point", "");
         if (val === null) return; // cancel was pressed
-        const [x, y, z] = val.split(/[^0-9-]+/).map(Number);
-        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
-        [refPoint.x, refPoint.y, refPoint.z, refPoint.name, refPoint.fid] = [x, y, z, "(custom)", null];
-        await reloadDock(dialogProfile, true);
+        const match = val.trim().replace(/^\((.*)\)$/, "$1")
+            .match(/^\s*([+-]?\d+)(?:\s*[,;]\s*|\s+)([+-]?\d+)(?:\s*[,;]\s*|\s+)([+-]?\d+)\s*$/);
+        if (!match) return;
+        const [x, y, z] = match.slice(1).map(Number);
+        if (![x, y, z].every(Number.isSafeInteger)) return;
+        refPoint = {x, y, z, name: "(custom)", fid: null, range: null, maxRange: null};
+        await reloadDock(dockProfile, true);
     }
 
     function exportToCSV(table) {
@@ -358,7 +362,7 @@ a.icon { text-decoration: none !important; }
 
     function buildTable({data, columns}) {
         controls.innerHTML = `
-                <span class="toplineleft cfyellow" title="Reference point for distance, directions etc"><b id="reference"></b> (${refPoint.x},${refPoint.y},${refPoint.z})&nbsp;
+                <span class="toplineleft cfyellow" title="Reference point for distance, directions etc"><b id="reference"></b> (${escapeHtml(refPoint.x)},${escapeHtml(refPoint.y)},${escapeHtml(refPoint.z)})&nbsp;
                     <span class="icon-btn" id="awacsRefEdit" title="Set custom Reference point (enter global coordinates)">${ICON.Edit}</span>
                 </span>
                 <span id="filtersRel">
@@ -421,7 +425,7 @@ a.icon { text-decoration: none !important; }
         const s = o.system ?? -1;
         if (o.id && o.colony) return `tpos=colony&tsystem=${s}&x=${o.colony}&y=-1&z=-1&tfleet=${o.id}`;
         if (o.world) return `tworld=${o.world}`;
-        if (o.x === null) return null;
+        if (o.x == null) return null;
         if (o.id && o.system) return `tpos=global&tsystem=${s}&x=${o.x}&y=${o.y}&z=${o.z}&tfleet=${o.id}`;
         if (o.id) return `tpos=global&x=${o.x}&y=${o.y}&z=${o.z}&tfleet=${o.id}`;
         return `tpos=global&x=${o.x}&y=${o.y}&z=${o.z}`;
@@ -442,6 +446,7 @@ a.icon { text-decoration: none !important; }
             return p ? `/fleet.php?fleet=${refPoint.fid}&${p}` : null;
         }
         if (objType === Type.RP || objType === Type.WH) {
+            if (![obj.x, obj.y, obj.z].every(Number.isFinite)) return null;
             return `/fleet.php?x=${obj.x}&y=${obj.y}&z=${obj.z}&tpos=global&fleet=${refPoint.fid}`;
         }
         return null;
@@ -465,14 +470,13 @@ a.icon { text-decoration: none !important; }
 
     function _fillFrom(objType, icon, o) {
         const havePosition = o.x != null;
-        const directions = havePosition ? absDirections(refPoint, o) : [null, null];
+        const directions = havePosition ? absDirections(refPoint, o) : null;
         const direct_dist = havePosition ? absDistance(refPoint, o) : null;
         const pathResult = ([Type.Colony, Type.WH, Type.RP].includes(objType) && havePosition && o.system)
             ? PathFinder.cachedPathFindingFunction(-1, o.system)
             : null;
         return {
-            //id: o.id,
-            //sig: o.signature,
+            id: o.id,
             icon: icon,
             type: objType,
             name: o.name,
@@ -524,25 +528,25 @@ a.icon { text-decoration: none !important; }
         const colonies = await db.colony.toArray();
         colonies.forEach(c => usedSystemIds.add(c.system));
         for (const c of colonies) {
-            if (!dialogProfile.rel || dialogProfile.rel === c.relation) {
+            if (!dockProfile.rel || dockProfile.rel === c.relation) {
                 objects.push({type: Type.Colony, icon: ICON.Colony, object: c});
             }
         }
     }
 
-    async function addAllFleets(usedSystemIds, objects) {
+    async function addAllFleets(objects) {
         await db.fleet.each(f => {
-            if (!dialogProfile.rel || dialogProfile.rel === f.relation) {
+            if (!dockProfile.rel || dockProfile.rel === f.relation) {
                 objects.push({type: Type.Fleet, icon: ICON.Fleet, object: f});
             }
         });
         await db.signature.each(f => {
-            if (!dialogProfile.rel || dialogProfile.rel === f.relation) {
+            if (!dockProfile.rel || dockProfile.rel === f.relation) {
                 objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, signature: f.id, comment: 'Subtype:scan'}});
             }
         });
         await db.outpost.each(f => {
-            if (!dialogProfile.rel || dialogProfile.rel === f.relation) {
+            if (!dockProfile.rel || dockProfile.rel === f.relation) {
                 objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, comment: 'Subtype:outpost'}});
             }
         });
@@ -556,7 +560,7 @@ a.icon { text-decoration: none !important; }
         }
     }
 
-    async function addAllRallyPoints(usedSystemIds, objects) {
+    async function addAllRallyPoints(objects) {
         const rps = await db.rp.toArray();
         for (const rp of rps) {
             objects.push({type: Type.RP, icon: ICON.RP, object: rp});
@@ -592,7 +596,7 @@ a.icon { text-decoration: none !important; }
 
     // helper function for creating labeled value
     const _u = function (label, value) {
-        return `${label}: <b>${value ?? "-"}</b>`
+        return `${label}: <b>${escapeHtml(value ?? "-")}</b>`
     }
 
     // Field tooltips
@@ -607,7 +611,7 @@ a.icon { text-decoration: none !important; }
         },
         PATH: function (e, cell, _onRendered) {
             const r = cell.getRow().getData();
-            return r.pathSteps ? r.pathSteps.join(",") : null;
+            return r.pathSteps ? escapeHtml(r.pathSteps.join(",")) : null;
         },
         SIZE: function (e, cell, _onRendered) {
             return `${_u("Roster", cell.getRow().getData().roster)}`;
@@ -625,13 +629,11 @@ a.icon { text-decoration: none !important; }
             if (distkm == null) return null;
             const dist = (Math.round(distkm / 10_000) / 100).toFixed(2);
             if (!refPoint || refPoint.range == null) return dist;
-            if (distkm > refPoint.maxRange) return dist;
+            if (refPoint.maxRange != null && distkm > refPoint.maxRange) return dist;
             const color = distkm < 10_000 ? MY_YELLOW : distkm <= refPoint.range ? MY_GREEN : MY_RED;
-            if (color) {
-                onRendered(function () {
-                    cell.getElement().style.setProperty("color", color, "important");
-                });
-            }
+            onRendered(function () {
+                cell.getElement().style.setProperty("color", color, "important");
+            });
             return dist;
         },
         PATH: function (cell, formatterParams, onRendered) {
@@ -654,40 +656,31 @@ a.icon { text-decoration: none !important; }
             onRendered(function () {
                 cell.getElement().style.setProperty("color", color, "important");
             });
-            return cell.getValue();
+            return escapeHtml(cell.getValue());
         },
-        // ID: function (cell, _formatterParams, _onRendered) {
-        //     const sig = cell.getRow().getData().sig;
-        //     const val = cell.getValue(); // id - number or string (s#signature)
-        //     if (typeof val === 'string' && val.startsWith('s#')) {
-        //         return sig;
-        //     }
-        //     if (sig) {
-        //         return `${val} / ${sig}`
-        //     }
-        //     return `${val}`;
-        // },
         NAME: function (cell, _formatterParams, _onRendered) {
             const r = cell.getRow().getData();
-            let name = `${cell.getValue()}`;
+            const name = escapeHtml(cell.getValue());
             if (r.launch && refPoint && refPoint.fid) {
                 const tooltip = `Launch '${refPoint.name}' toward '${r.name}'`;
-                return `${r.icon} <a href="${r.launch}" target="_self" title="${tooltip}">${name}</a>`;
+                return `${r.icon} <a href="${escapeHtml(r.launch)}" target="_self" title="${escapeHtml(tooltip)}">${name}</a>`;
             }
             if (r.navigate && r.rel === Relation.MY) {
                 const tooltip = `Open screen for '${r.name}'`;
-                return `${r.icon} <a href="${r.navigate}" target="_self" title="${tooltip}">${name}</a>`;
+                return `${r.icon} <a href="${escapeHtml(r.navigate)}" target="_self" title="${escapeHtml(tooltip)}">${name}</a>`;
             }
-            return `${r.icon} ${cell.getValue()}`;
+            return `${r.icon} ${name}`;
         },
     }
 
     function setReferencePointTo(row) {
         if (!row || row.x == null) return null;
-        [refPoint.x, refPoint.y, refPoint.z] = [row.x, row.y, row.z];
-        refPoint.name = row.name ?? "???";
-        refPoint.fid = (row.type === Type.Fleet && (row.rel === Relation.MY || row.player === "(CONFED)")) ? row.id : null;
-        reloadDock(dialogProfile, true).catch(console.error);
+        const controlledFleet = row.type === Type.Fleet && (row.rel === Relation.MY || row.player === "(CONFED)");
+        refPoint = {
+            x: row.x, y: row.y, z: row.z, name: row.name ?? "???",
+            fid: controlledFleet ? row.id ?? null : null, range: null, maxRange: null,
+        };
+        reloadDock(dockProfile, true).catch(console.error);
     }
 
     class PathFinder {
@@ -710,7 +703,8 @@ a.icon { text-decoration: none !important; }
             function getSystem(id) {
                 const system = systemMap.get(id);
                 if (!system || !Number.isFinite(system.x) || !Number.isFinite(system.y) || !Number.isFinite(system.z)) {
-                    throw new Error(`Unknown or invalid system: ${id}`);
+                    xerror(`Unknown or invalid system: ${id}`);
+                    return null;
                 }
                 return system;
             }
@@ -720,8 +714,6 @@ a.icon { text-decoration: none !important; }
                 return Math.round(4000.0 * Math.sqrt(dx * dx + dy * dy + dz * dz));
             }
 
-            const fromIds = [];
-            const toIds = [];
             const whNames = [];
 
             const fromX = [];
@@ -745,8 +737,7 @@ a.icon { text-decoration: none !important; }
                 targets.add(toId);
                 const from = getSystem(fromId);
                 const to = getSystem(toId);
-                fromIds.push(fromId);
-                toIds.push(toId);
+                if (!from || !to) return;
                 whNames.push(whName);
                 fromX.push(from.x);
                 fromY.push(from.y);
@@ -760,7 +751,7 @@ a.icon { text-decoration: none !important; }
                 addWormhole(system, tsystem, name);
             }
 
-            const count = fromIds.length;
+            const count = whNames.length;
             const transfers = new Float64Array(count * count);
             for (let u = 0; u < count; u++) {
                 const row = u * count;
@@ -779,8 +770,8 @@ a.icon { text-decoration: none !important; }
                     return {startId, endId, distance: 0, path: [startId],};
                 }
 
-                const start = systemMap.get(startId);
-                const end = systemMap.get(endId);
+                const start = getSystem(startId);
+                const end = getSystem(endId);
                 if (!start || !end) return null;
                 distances.fill(Infinity);
                 previous.fill(-1);
@@ -850,26 +841,26 @@ a.icon { text-decoration: none !important; }
             // 'Navigate' menu item
             if (row.navigate) {
                 actions.push({
-                    label: `<a href="${row.navigate}" class="icon" target="_self">${ICON.Navigate} Open screen for ${row.name}</a>`,
+                    label: `<a href="${escapeHtml(row.navigate)}" class="icon" target="_self">${ICON.Navigate} Open screen for ${escapeHtml(row.name)}</a>`,
                 });
             }
             // 'Map' menu item
             const mapLink = _computeMapLink(row);
             if (mapLink) {
                 actions.push({
-                    label: `<a href="${mapLink}" class="icon">${ICON.Map} Open universe map</a>`,
+                    label: `<a href="${escapeHtml(mapLink)}" class="icon">${ICON.Map} Open universe map</a>`,
                 });
             }
             // 'Launch' menu item
             if (row.launch) {
                 actions.push({
-                    label: `<a href="${row.launch}" class="icon" target="_self">${ICON.Launch} Launch ${refPoint.name} toward ${row.name}</a>`,
+                    label: `<a href="${escapeHtml(row.launch)}" class="icon" target="_self">${ICON.Launch} Launch ${escapeHtml(refPoint.name)} toward ${escapeHtml(row.name)}</a>`,
                 });
             }
             // 'Set reference point' menu item
             if (row.x != null) {
                 actions.push({
-                    label: `<a class="icon">${ICON.Reference} Set ${row.name} as Reference point</a>`,
+                    label: `<a class="icon">${ICON.Reference} Set ${escapeHtml(row.name)} as Reference point</a>`,
                     action: () => setReferencePointTo(row),
                 });
             }
@@ -887,8 +878,8 @@ a.icon { text-decoration: none !important; }
 
     async function loadAwacsData(keepRefPoint) {
         // init refPoint
-        if (!keepRefPoint && unsafeWindow.refPoint) {
-            refPoint = Object.assign({}, unsafeWindow.refPoint);
+        if (!keepRefPoint) {
+            refPoint = unsafeWindow.refPoint ? {...unsafeWindow.refPoint} : null;
         }
         if (!refPoint) {
             xerror("No refPoint found; using default");
@@ -897,22 +888,19 @@ a.icon { text-decoration: none !important; }
 
         // Header tooltips
         const HTT = {
-            // ID: "Identifier of the colony/fleet/rally point/wormhole etc",
-            // SIG: "Signature of the fleet",
             REL: "Player relation; (m)e,(f)riend,(n)eutral,(e)nemy",
-            ACT: "Action buttons",
-            DIST: `Distance from ${refPoint.name}, in mkm`,
+            DIST: `Distance from ${escapeHtml(refPoint.name)}, in mkm`,
             PATH: `Shortest path, using wormholes, in mkm (only between systems, for now)`,
-            DIR: `O’clock direction from ${refPoint.name}; relative vertical direction (in degrees) is in tooltip`,
+            DIR: `O’clock direction from ${escapeHtml(refPoint.name)}; relative vertical direction (in degrees) is in tooltip`,
         };
 
         // collect objects for the table
         const systemIdsForPathfinding = new Set();
         const objects = [];
-        if (dialogProfile.colonies) await addAllColonies(systemIdsForPathfinding, objects);
-        if (dialogProfile.fleets) await addAllFleets(systemIdsForPathfinding, objects);
-        if (dialogProfile.rps) await addAllRallyPoints(systemIdsForPathfinding, objects);
-        if (dialogProfile.whs) await addAllWormholes(systemIdsForPathfinding, objects);
+        if (dockProfile.colonies) await addAllColonies(systemIdsForPathfinding, objects);
+        if (dockProfile.fleets) await addAllFleets(objects);
+        if (dockProfile.rps) await addAllRallyPoints(objects);
+        if (dockProfile.whs) await addAllWormholes(systemIdsForPathfinding, objects);
         // prepare pathfinding
         if (systemIdsForPathfinding.size > 0) {
             await initializePathfinding(systemIdsForPathfinding, [
@@ -925,10 +913,7 @@ a.icon { text-decoration: none !important; }
 
         // define columns
         let columns = [
-            //{title: "#", formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, download: false},
-            //{title: "ID", field: "id", headerFilter: true, width: 60, headerTooltip: HTT.ID},
-            //{title: "Sig", field: "sig", headerFilter: true, width: 60, headerTooltip: HTT.SIG},
-            {title: "Name", field: "name", headerFilter: true, minWidth: 130, maxWidth: 300, formatter: FMT.NAME, tooltip: TT.NAME},
+            {title: "Name", field: "name", headerFilter: true, minWidth: 130, maxWidth: 300, formatter: FMT.NAME},
             {title: "Detail", field: "comment", headerFilter: true, minWidth: 130, tooltip: TT.REL},
             {
                 title: "", field: "actions", minWidth: 20, width: 25, hozAlign: "center", headerSort: false,
@@ -936,7 +921,6 @@ a.icon { text-decoration: none !important; }
             },
             {title: "Player", field: "player", headerFilter: true, minWidth: 70, maxWidth: 120, formatter: FMT.REF_COLOR_FG},
             {title: "Rel", field: "rel", headerFilter: true, width: 50, headerSort: false, formatter: FMT.REF_COLOR_FG, headerTooltip: HTT.REL},
-//            {title: "Position", field: "position", headerFilter: true, minWidth: 40, maxWidth: 200, hozAlign: "right", tooltip: TT.REL},
             {title: "X", field: "x", visible: false, download: true},
             {title: "Y", field: "y", visible: false, download: true},
             {title: "Z", field: "z", visible: false, download: true},
@@ -956,10 +940,10 @@ a.icon { text-decoration: none !important; }
             {title: "Updated", field: "ts", headerSort: false, minWidth: 70, maxWidth: 120, formatter: FMT.TS, tooltip: TT.UPDATED}
         ];
         // remove columns if not appropriate
-        if (!dialogProfile.colonies) columns = columns.filter(c => !["pop", "size"].includes(c.field));
-        if (!dialogProfile.fleets) columns = columns.filter(c => !["sig", "ships", "tonnage"].includes(c.field));
-        if (!dialogProfile.fleets && !dialogProfile.colonies) columns = columns.filter(c => !["player", "id"].includes(c.field));
-        if (!dialogProfile.colonies && !dialogProfile.whs) columns = columns.filter(c => !["path"].includes(c.field));
+        if (!dockProfile.colonies) columns = columns.filter(c => !["pop", "size"].includes(c.field));
+        if (!dockProfile.fleets) columns = columns.filter(c => !["ships", "tonnage"].includes(c.field));
+        if (!dockProfile.fleets && !dockProfile.colonies) columns = columns.filter(c => c.field !== "player");
+        if (!dockProfile.colonies && !dockProfile.whs) columns = columns.filter(c => c.field !== "path");
 
         return {data, columns};
     }
@@ -978,7 +962,7 @@ a.icon { text-decoration: none !important; }
         loading = true;
         try {
             while (pending) {
-                dialogProfile = pending.profile;
+                dockProfile = pending.profile;
                 const keep = pending.keepRefPoint;
                 pending = null;
                 table?.destroy();
@@ -1001,37 +985,37 @@ a.icon { text-decoration: none !important; }
         }
     }
 
-    function showAllStuffDialog(profile) {
+    function openDock(profile) {
         showDock();
         return reloadDock(profile, false);
     }
 
-    function showMyColoniesDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.MY_COLS);
+    function showMyColoniesDock() {
+        return openDock(DOCK_PROFILES.MY_COLS);
     }
 
-    function showAllColoniesDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.ALL_COLS);
+    function showAllColoniesDock() {
+        return openDock(DOCK_PROFILES.ALL_COLS);
     }
 
-    function showMyFleetsDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.MY_FLTS);
+    function showMyFleetsDock() {
+        return openDock(DOCK_PROFILES.MY_FLTS);
     }
 
-    function showAllFleetsDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.ALL_FLTS);
+    function showAllFleetsDock() {
+        return openDock(DOCK_PROFILES.ALL_FLTS);
     }
 
-    function showRallyPointsDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.RPS);
+    function showRallyPointsDock() {
+        return openDock(DOCK_PROFILES.RPS);
     }
 
-    function showWormholesDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.WHS);
+    function showWormholesDock() {
+        return openDock(DOCK_PROFILES.WHS);
     }
 
-    function showAllDialog() {
-        return showAllStuffDialog(DIALOG_PROFILES.ALL);
+    function showAllDock() {
+        return openDock(DOCK_PROFILES.ALL);
     }
 
     function createMenu(topmenu) {
@@ -1054,13 +1038,13 @@ a.icon { text-decoration: none !important; }
         topmenu.append(e);
 
         // append click listener(s)
-        document.getElementById("awacsMyColsMenu").addEventListener('click', showMyColoniesDialog);
-        document.getElementById("awacsAllColsMenu").addEventListener('click', showAllColoniesDialog);
-        document.getElementById("awacsMyFleetsMenu").addEventListener('click', showMyFleetsDialog);
-        document.getElementById("awacsAllFleetsMenu").addEventListener('click', showAllFleetsDialog);
-        document.getElementById("awacsRPMenu").addEventListener('click', showRallyPointsDialog);
-        document.getElementById("awacsWHMenu").addEventListener('click', showWormholesDialog);
-        document.getElementById("awacsAllMenu").addEventListener('click', showAllDialog);
+        document.getElementById("awacsMyColsMenu").addEventListener('click', showMyColoniesDock);
+        document.getElementById("awacsAllColsMenu").addEventListener('click', showAllColoniesDock);
+        document.getElementById("awacsMyFleetsMenu").addEventListener('click', showMyFleetsDock);
+        document.getElementById("awacsAllFleetsMenu").addEventListener('click', showAllFleetsDock);
+        document.getElementById("awacsRPMenu").addEventListener('click', showRallyPointsDock);
+        document.getElementById("awacsWHMenu").addEventListener('click', showWormholesDock);
+        document.getElementById("awacsAllMenu").addEventListener('click', showAllDock);
     }
 
     (async () => {
