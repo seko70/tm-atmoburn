@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.9
+// @version      2.0.11
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -394,6 +394,26 @@ a.icon { text-decoration: none !important; }
         return km == null ? null : (Math.round(km / 10_000) / 100).toFixed(2);
     }
 
+    function numericHeaderFilter(maxDistance) {
+        return {
+            headerFilter: "input",
+            headerFilterPlaceholder: maxDistance ? "max" : "min",
+            headerFilterFunc(input, value) {
+                const text = String(input ?? "").trim();
+                if (!text) return true;
+                const limit = Number(text.replace(",", "."));
+                const raw = typeof value === "string" && value.trim() ? Number(value) : value;
+                if (!Number.isFinite(raw)) return true;
+                if (!Number.isFinite(limit)) return false;
+                // Compare distances in the same rounded million km shown in the table.
+                return maxDistance ? Number(formatDistance(raw)) <= limit : raw >= limit;
+            },
+        };
+    }
+
+    const maxDistanceFilter = numericHeaderFilter(true);
+    const minimumFilter = numericHeaderFilter(false);
+
     function createShortestPathFinder(systemMap, wormholes) {
         function getSystem(id) {
             const system = systemMap.get(id);
@@ -680,6 +700,7 @@ a.icon { text-decoration: none !important; }
                     </span>
                     <span>&nbsp;&nbsp;&nbsp;
                         <button class="tg" id="exportCSV" title="Export current view to CSV file">CSV</button>
+                        <button class="tg" id="resetFilters" title="Clear all filters">Reset</button>
                     </span>
             `;
             content.innerHTML = '<div id="awacsTable"></div>';
@@ -696,6 +717,10 @@ a.icon { text-decoration: none !important; }
             });
             setupGlobalFilters(root, table);
             root.getElementById("exportCSV").onclick = () => exportToCSV(table);
+            root.getElementById("resetFilters").onclick = () => {
+                table.clearFilter(true);
+                controls.querySelectorAll(".tg.on").forEach(btn => btn.classList.remove("on"));
+            };
 
             return table;
         }
@@ -962,17 +987,19 @@ a.icon { text-decoration: none !important; }
                 {title: "Z", field: "z", visible: false, download: true},
                 {
                     title: "Dist", field: "dist", hozAlign: "right", width: 70, sorter: "number",
+                    ...maxDistanceFilter,
                     headerTooltip: HTT.DIST, formatter: FMT.FIXED2, download: false
                 },
                 {
                     title: "Path", field: "path", hozAlign: "right", width: 70, sorter: "number",
+                    ...maxDistanceFilter,
                     headerTooltip: HTT.PATH, formatter: FMT.PATH, tooltip: TT.PATH, download: false
                 },
                 {title: "Dir", field: "horiz", hozAlign: "right", headerFilter: true, width: 50, headerSort: false, headerTooltip: HTT.DIR, tooltip: TT.DIR},
-                {title: "Pop", field: "pop", hozAlign: "right", headerFilter: "input", headerFilterFunc: "smart", width: 60, sorter: "number"},
-                {title: "Size", field: "size", hozAlign: "right", width: 60, sorter: "number"},
-                {title: "Ships", field: "ships", hozAlign: "right", width: 65, sorter: "number", tooltip: TT.SIZE},
-                {title: "Tons", field: "tonnage", hozAlign: "right", headerFilter: "input", headerFilterFunc: "smart", width: 60, sorter: "number"},
+                {title: "Pop", field: "pop", hozAlign: "right", ...minimumFilter, width: 60, sorter: "number"},
+                {title: "Size", field: "size", hozAlign: "right", ...minimumFilter, width: 60, sorter: "number"},
+                {title: "Ships", field: "ships", hozAlign: "right", ...minimumFilter, width: 65, sorter: "number", tooltip: TT.SIZE},
+                {title: "Tons", field: "tonnage", hozAlign: "right", ...minimumFilter, width: 60, sorter: "number"},
                 {title: "Updated", field: "ts", headerSort: false, minWidth: 70, maxWidth: 120, formatter: FMT.TS, tooltip: TT.UPDATED}
             ];
             // remove columns if not appropriate
