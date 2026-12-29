@@ -27,8 +27,9 @@ UI for abs-archivist - display nearest fleets, colonies, rally points, wormholes
 - More to come... see TODO list.
 
 ## Note
-- New `abs-awacs-v2.user.js` uses in-page docked window (draggable, resizable, persists size+position etc)
-- Old `abs-awacs.user.js` uses popup window, but is obsolete now (will not be updated, and eventually will be deleted).
+> [!WARNING]
+> New `abs-awacs-v2.user.js` uses in-page docked window (draggable, resizable, persists size+position etc)
+> Old `abs-awacs.user.js` uses popup window, but is obsolete now (will not be updated, and eventually will be deleted).
 
 ## How it is implemented
 - No remote calls, no screen parsing - just UI for data (already) stored in you local (browser) IndexedDB called "AtmoBurnServicesDB".
@@ -55,10 +56,13 @@ UI for abs-archivist - display nearest fleets, colonies, rally points, wormholes
 
 ## Screenshots
 Example1 - [AWACS] submenu - predefined filters, shows only what you want to see
+
 ![Example screenshot](doc/Screenshot1.png)
 
 Example2 - all records (colonies, fleets, rally points, wormholes...) - by default, sorted by distance from reference point (in this case, one of my colonies):
+
 ![Example screenshot](doc/Screenshot2.png)
 
 Example3 - only my colonies (note that some columns are hidden automatically):
+
 ![Example screenshot](doc/Screenshot3.png)
