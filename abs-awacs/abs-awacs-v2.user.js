@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.2
+// @version      2.0.4
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -13,8 +13,8 @@
 // @require      https://cdn.jsdelivr.net/npm/dexie@4.2.1/dist/dexie.min.js
 // @require      https://github.com/seko70/tm-atmoburn/raw/refs/tags/commons/abs-utils/v1.2.2/commons/abs-utils.js
 // @require      https://github.com/seko70/tm-atmoburn/raw/refs/tags/commons/atmoburn-service-db/v1.2.0/commons/atmoburn-service-db.js
-// @require      https://unpkg.com/tabulator-tables@6.5.2/dist/js/tabulator.min.js
-// @resource     TABULATOR_CSS https://unpkg.com/tabulator-tables@6.5.2/dist/css/tabulator_site_dark.min.css
+// @require      https://unpkg.com/tabulator-tables@6.6.1/dist/js/tabulator.min.js
+// @resource     TABULATOR_CSS https://unpkg.com/tabulator-tables@6.6.1/dist/css/tabulator_site_dark.min.css
 // @grant        GM_getResourceText
 // @grant        GM_setClipboard
 // @grant        unsafeWindow
@@ -118,7 +118,7 @@ a.icon { text-decoration: none !important; }
         :host { all: initial; color-scheme: dark; }
         #toggle, #dock { position: fixed; z-index: 2147483646; box-shadow: 0 6px 24px #0008; }
         #toggle { right: 16px; bottom: 16px; z-index: 2147483647; padding: 5px 11px;
-            border: 1px solid #888; border-radius: 999px; background: #383838; color: white; font: bold 12px Arial; }
+            border: 1px solid #888; border-radius: 999px; background: #383838; color: dodgerblue; font: bold 12px Arial; }
         button { cursor: pointer; }
         #dock { border: 1px solid #777; border-radius: 6px; font-size: 13px; }
         #dock:not([hidden]) { display: flex; flex-direction: column; }
@@ -760,26 +760,18 @@ a.icon { text-decoration: none !important; }
                 }
             }
 
-            // repeatedly used workspace
+            // Reuse the shortest paths to all wormhole exits for the current origin.
             const distances = new Float64Array(count);
             const previous = new Int32Array(count);
             const visited = new Uint8Array(count);
+            const visitOrder = [];
+            let origin = null;
 
-            return function findShortestPath(startId, endId) {
-                if (startId === endId) {
-                    return {startId, endId, distance: 0, path: [startId],};
-                }
-
-                const start = getSystem(startId);
-                const end = getSystem(endId);
-                if (!start || !end) return null;
-                distances.fill(Infinity);
+            function computePathsFrom(start) {
+                visitOrder.length = 0;
                 previous.fill(-1);
                 visited.fill(0);
 
-                // direct path is the default (no wormholes)
-                let bestDistance = distance(start.x, start.y, start.z, end.x, end.y, end.z);
-                let bestLastWormhole = -1;
                 for (let i = 0; i < count; i++) {
                     distances[i] = distance(start.x, start.y, start.z, fromX[i], fromY[i], fromZ[i]);
                 }
@@ -794,13 +786,9 @@ a.icon { text-decoration: none !important; }
                             currentDistance = distances[i];
                         }
                     }
-                    if (current === -1 || currentDistance >= bestDistance) break;
+                    if (current === -1) break;
                     visited[current] = 1;
-                    const distanceToEnd = currentDistance + distance(toX[current], toY[current], toZ[current], end.x, end.y, end.z);
-                    if (distanceToEnd < bestDistance) {
-                        bestDistance = distanceToEnd;
-                        bestLastWormhole = current;
-                    }
+                    visitOrder.push(current);
                     const row = current * count;
                     for (let next = 0; next < count; next++) {
                         if (visited[next]) continue;
@@ -812,7 +800,31 @@ a.icon { text-decoration: none !important; }
                     }
                 }
 
-                // wormholes does not shortened the path
+                origin = start;
+            }
+
+            return function findShortestPath(startId, endId) {
+                if (startId === endId) {
+                    return {startId, endId, distance: 0, path: [startId]};
+                }
+                const start = getSystem(startId);
+                const end = getSystem(endId);
+                if (!start || !end) return null;
+                if (origin !== start) computePathsFrom(start);
+
+                // Visit exits in Dijkstra order to preserve tie-breaking and stop early.
+                let bestDistance = distance(start.x, start.y, start.z, end.x, end.y, end.z);
+                let bestLastWormhole = -1;
+                for (const i of visitOrder) {
+                    if (distances[i] >= bestDistance) break;
+                    const candidate = distances[i] + distance(toX[i], toY[i], toZ[i], end.x, end.y, end.z);
+                    if (candidate < bestDistance) {
+                        bestDistance = candidate;
+                        bestLastWormhole = i;
+                    }
+                }
+
+                // No wormhole route improved on the direct path.
                 if (bestLastWormhole === -1) {
                     return {startId, endId, distance: bestDistance, path: null,};
                 }
@@ -1023,7 +1035,7 @@ a.icon { text-decoration: none !important; }
         const e = document.createElement("li");
         e.id = "AWACSMenu";
         e.innerHTML = `
-		<a href="#" class="hide_mobile hide_small menu_title" id="awacsMenuTitle">[AWACS]</a>
+		<a href="#" class="hide_mobile hide_small menu_title" id="awacsMenuTitle" style="color: dodgerblue">[AWACS]</a>
 		<div class="">
 			<ul>
 				<li><a id="awacsMyColsMenu" style="color:${REL_COLOR.m}">${ICON.Colony}&nbsp;My Colonies</a></li>
