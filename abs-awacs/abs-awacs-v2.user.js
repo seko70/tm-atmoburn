@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.0
+// @version      2.0.1
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -118,18 +118,16 @@ a.icon { text-decoration: none !important; }
     style.textContent = GM_getResourceText("TABULATOR_CSS") + ABS_WINDOW_STYLE + `
         :host { all: initial; color-scheme: dark; }
         #toggle, #dock { position: fixed; z-index: 2147483646; box-shadow: 0 6px 24px #0008; }
-        #toggle { right: 16px; bottom: 16px; z-index: 2147483647; width: 44px; height: 44px;
-            border: 1px solid #888; border-radius: 50%; background: white; color: #222; font: bold 22px Arial; }
+        #toggle { right: 16px; bottom: 16px; z-index: 2147483647; padding: 5px 11px;
+            border: 1px solid #888; border-radius: 999px; background: #383838; color: white; font: bold 12px Arial; }
         button { cursor: pointer; }
         #dock { border: 1px solid #777; border-radius: 6px; font-size: 13px; }
         #dock:not([hidden]) { display: flex; flex-direction: column; }
-        #bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px;
-            background: #383838; cursor: move; user-select: none; touch-action: none; }
-        #bar strong { flex: 1; }
-        #bar button { padding: 3px 9px; }
-        #content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-        #awacsHead { flex-wrap: wrap; gap: 4px; max-height: 40%; overflow: auto; }
-        #grid { flex: 1; min-height: 0; }
+        #awacsHead { flex-wrap: wrap; gap: 4px; max-height: 40%; overflow: auto;
+            cursor: move; user-select: none; touch-action: none; }
+        #controls { display: contents; }
+        .toplineright { display: flex; gap: 4px; }
+        #content { flex: 1; min-height: 0; }
         .edge { position: absolute; touch-action: none; z-index: 20; }
         .n, .s { left: 0; right: 0; height: 8px; cursor: ns-resize; }
         .w, .e { top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
@@ -137,14 +135,22 @@ a.icon { text-decoration: none !important; }
         .w { left: -5px; } .e { right: -5px; }
     `;
     root.innerHTML = `
-        <button id="toggle" title="Toggle AWACS" aria-expanded="false">≡</button>
+        <button id="toggle" title="Toggle AWACS" hidden>[AWACS]</button>
         <section id="dock" hidden aria-label="AWACS">
-            <div id="bar"><strong>AWACS</strong><button id="reload">Reload</button><button id="close">Close</button></div>
+            <div id="awacsHead" class="topline">
+                <div id="controls"></div>
+                <span class="toplineright">
+                    <button class="tg" id="reload">Reload</button>
+                    <button class="tg" id="hide">Hide</button>
+                    <button class="tg" id="close">Close</button>
+                </span>
+            </div>
             <div id="content"></div>
         </section>`;
     root.prepend(style);
     document.body.append(host);
     const dock = root.getElementById("dock");
+    const controls = root.getElementById("controls");
     const content = root.getElementById("content");
     const toggle = root.getElementById("toggle");
     const rectKey = "awacs.rectangle";
@@ -174,7 +180,7 @@ a.icon { text-decoration: none !important; }
 
     function enableDrag(handle, edge) {
         handle.addEventListener("pointerdown", event => {
-            if (event.button !== 0 || !event.isPrimary || event.target.closest("button")) return;
+            if (event.button !== 0 || !event.isPrimary || event.target.closest("button, #awacsRefEdit")) return;
             event.preventDefault();
             handle.setPointerCapture(event.pointerId);
             const start = dock.getBoundingClientRect();
@@ -204,7 +210,7 @@ a.icon { text-decoration: none !important; }
         });
     }
 
-    enableDrag(root.getElementById("bar"), null);
+    enableDrag(root.getElementById("awacsHead"), null);
     for (const edge of ["n", "s", "e", "w"]) {
         const handle = document.createElement("div");
         handle.className = "edge " + edge;
@@ -215,23 +221,34 @@ a.icon { text-decoration: none !important; }
         if (!dock.hidden) fitRect(dock.getBoundingClientRect());
     });
 
-    function setOpen(open) {
-        dock.hidden = !open;
-        toggle.textContent = open ? "×" : "≡";
-        toggle.setAttribute("aria-expanded", String(open));
-        if (open) restoreRect();
+    function showDock() {
+        toggle.hidden = true;
+        dock.hidden = false;
+        restoreRect();
     }
 
-    root.getElementById("close").onclick = () => setOpen(false);
+    function closeDock() {
+        dock.hidden = true;
+        toggle.hidden = true;
+        pending = null;
+        table?.destroy();
+        table = null;
+        controls.replaceChildren();
+        content.replaceChildren();
+    }
+
+    root.getElementById("close").onclick = closeDock;
+    root.getElementById("hide").onclick = () => {
+        dock.hidden = true;
+        toggle.hidden = false;
+    };
     root.getElementById("reload").onclick = () => reloadDock(dialogProfile, true);
     document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !dock.hidden) setOpen(false);
+        if (event.key === "Escape" && !dock.hidden) closeDock();
     });
     toggle.onclick = () => {
-        setOpen(dock.hidden);
-        if (dock.hidden) return;
-        if (table) table.redraw(true);
-        else if (!loading) reloadDock(dialogProfile || DIALOG_PROFILES.ALL, !!refPoint);
+        showDock();
+        table?.redraw(true);
     };
 
     // --- AWACS ref point (lazy init)
@@ -340,8 +357,7 @@ a.icon { text-decoration: none !important; }
     }
 
     function buildTable({data, columns}) {
-        content.innerHTML = `
-            <div id="awacsHead" class="topline">
+        controls.innerHTML = `
                 <span class="toplineleft cfyellow" title="Reference point for distance, directions etc"><b id="reference"></b> (${refPoint.x},${refPoint.y},${refPoint.z})&nbsp;
                     <span class="icon-btn" id="awacsRefEdit" title="Set custom Reference point (enter global coordinates)">${ICON.Edit}</span>
                 </span>
@@ -365,10 +381,8 @@ a.icon { text-decoration: none !important; }
                 <span>&nbsp;&nbsp;&nbsp;
                     <button class="tg" id="exportCSV" title="Export current view to CSV file">CSV</button>
                 </span>
-                <span class="toplineright">Loaded: ${new Date(now).toLocaleTimeString()}</span>
-            </div>
-            <div id="grid"><div id="awacsTable"></div></div>
         `;
+        content.innerHTML = '<div id="awacsTable"></div>';
         root.getElementById("reference").textContent = refPoint.name;
         root.getElementById("awacsRefEdit").onclick = setReferencePoint;
         const table = new Tabulator(root.getElementById("awacsTable"), {
@@ -437,8 +451,16 @@ a.icon { text-decoration: none !important; }
         return strings.filter(s => s != null && s !== '').join(', ') || null;
     }
 
-    function _getSubtype(objType, obj) {
-        return objType === Type.RP ? `(${RP_SUBTYPES[obj.type] ?? "?"})` : null;
+    function _showSubtype(objType, obj) {
+        return objType === Type.RP ? `Subtype:${RP_SUBTYPES[obj.type] ?? "?"}` : null;
+    }
+
+    function _showId(obj) {
+        return obj.id ? `Id:${obj.id}` : null;
+    }
+
+    function _showSig(obj) {
+        return obj.signature ? `Signature:${obj.signature}` : null;
     }
 
     function _fillFrom(objType, icon, o) {
@@ -449,12 +471,12 @@ a.icon { text-decoration: none !important; }
             ? PathFinder.cachedPathFindingFunction(-1, o.system)
             : null;
         return {
-            id: o.id,
-            sig: o.signature,
+            //id: o.id,
+            //sig: o.signature,
             icon: icon,
             type: objType,
             name: o.name,
-            comment: _concatStrings(o.location, o.comment, _getSubtype(objType, o)),
+            comment: _concatStrings(o.location, o.comment, _showSubtype(objType, o), _showId(o), _showSig(o)),
             navigate: _computeNavigateLink(objType, o),
             launch: _computeLaunchLink(objType, o),
             player: o.player,
@@ -516,12 +538,12 @@ a.icon { text-decoration: none !important; }
         });
         await db.signature.each(f => {
             if (!dialogProfile.rel || dialogProfile.rel === f.relation) {
-                objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, signature: f.id, comment: '(scan)'}});
+                objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, signature: f.id, comment: 'Subtype:scan'}});
             }
         });
         await db.outpost.each(f => {
             if (!dialogProfile.rel || dialogProfile.rel === f.relation) {
-                objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, comment: '(outpost)'}});
+                objects.push({type: Type.Fleet, icon: ICON.Fleet, object: {...f, id: null, comment: 'Subtype:outpost'}});
             }
         });
     }
@@ -634,17 +656,17 @@ a.icon { text-decoration: none !important; }
             });
             return cell.getValue();
         },
-        ID: function (cell, _formatterParams, _onRendered) {
-            const sig = cell.getRow().getData().sig;
-            const val = cell.getValue(); // id - number or string (s#signature)
-            if (typeof val === 'string' && val.startsWith('s#')) {
-                return sig;
-            }
-            if (sig) {
-                return `${val} / ${sig}`
-            }
-            return `${val}`;
-        },
+        // ID: function (cell, _formatterParams, _onRendered) {
+        //     const sig = cell.getRow().getData().sig;
+        //     const val = cell.getValue(); // id - number or string (s#signature)
+        //     if (typeof val === 'string' && val.startsWith('s#')) {
+        //         return sig;
+        //     }
+        //     if (sig) {
+        //         return `${val} / ${sig}`
+        //     }
+        //     return `${val}`;
+        // },
         NAME: function (cell, _formatterParams, _onRendered) {
             const r = cell.getRow().getData();
             let name = `${cell.getValue()}`;
@@ -875,8 +897,8 @@ a.icon { text-decoration: none !important; }
 
         // Header tooltips
         const HTT = {
-            ID: "Identifier of the colony/fleet/rally point/wormhole etc",
-            SIG: "Signature of the fleet",
+            // ID: "Identifier of the colony/fleet/rally point/wormhole etc",
+            // SIG: "Signature of the fleet",
             REL: "Player relation; (m)e,(f)riend,(n)eutral,(e)nemy",
             ACT: "Action buttons",
             DIST: `Distance from ${refPoint.name}, in mkm`,
@@ -903,9 +925,9 @@ a.icon { text-decoration: none !important; }
 
         // define columns
         let columns = [
-            {title: "#", formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, download: false},
-            {title: "ID", field: "id", headerFilter: true, width: 60, headerTooltip: HTT.ID},
-            {title: "Sig", field: "sig", headerFilter: true, width: 60, headerTooltip: HTT.SIG},
+            //{title: "#", formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, download: false},
+            //{title: "ID", field: "id", headerFilter: true, width: 60, headerTooltip: HTT.ID},
+            //{title: "Sig", field: "sig", headerFilter: true, width: 60, headerTooltip: HTT.SIG},
             {title: "Name", field: "name", headerFilter: true, minWidth: 130, maxWidth: 300, formatter: FMT.NAME, tooltip: TT.NAME},
             {title: "Detail", field: "comment", headerFilter: true, minWidth: 130, tooltip: TT.REL},
             {
@@ -961,13 +983,14 @@ a.icon { text-decoration: none !important; }
                 pending = null;
                 table?.destroy();
                 table = null;
+                controls.replaceChildren();
                 content.textContent = "Loading AWACS…";
                 now = Date.now();
                 PathFinder.resultCache.clear();
                 PathFinder.pathFindingFunction = null;
                 try {
                     const {data, columns} = await loadAwacsData(keep);
-                    if (!pending) table = buildTable({data, columns});
+                    if (!pending && !(dock.hidden && toggle.hidden)) table = buildTable({data, columns});
                 } catch (err) {
                     xerror(err);
                     content.textContent = "Could not load AWACS. Check the console and click Reload to retry.";
@@ -979,7 +1002,7 @@ a.icon { text-decoration: none !important; }
     }
 
     function showAllStuffDialog(profile) {
-        setOpen(true);
+        showDock();
         return reloadDock(profile, false);
     }
 
