@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.6
+// @version      2.0.9
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -230,7 +230,7 @@ a.icon { text-decoration: none !important; }
     function closeDock() {
         dock.hidden = true;
         toggle.hidden = true;
-        activeLoad?.table?.destroy();
+        activeLoad?.dispose();
         activeLoad = null;
         controls.replaceChildren();
         content.replaceChildren();
@@ -303,7 +303,7 @@ a.icon { text-decoration: none !important; }
         return obj.signature ? `Signature:${obj.signature}` : null;
     }
 
-    async function initializePathfinding(usedSystemIds, wormholes, extraSystems) {
+    async function loadSystems(usedSystemIds, wormholes) {
         for (const w of wormholes) {
             usedSystemIds.add(w.system).add(w.tsystem);
         }
@@ -314,9 +314,11 @@ a.icon { text-decoration: none !important; }
             // Dexie returns undefined for missing keys.
             if (s) systemMap.set(s.id, s);
         }
-        for (const s of extraSystems) {
-            systemMap.set(s.id, s);
-        }
+        return systemMap;
+    }
+
+    function initializePathfinding(systemMap, wormholes, refPoint) {
+        systemMap.set(-1, {id: -1, name: refPoint.name ?? "(start)", x: refPoint.x, y: refPoint.y, z: refPoint.z});
         const shortestPath = createShortestPathFinder(systemMap, wormholes);
         const cache = new Map();
         return endId => {
@@ -547,7 +549,7 @@ a.icon { text-decoration: none !important; }
     // Each request owns its data and callbacks. Only the current request may update the dock.
     async function reloadDock(dockProfile, refPoint = unsafeWindow.refPoint) {
         const request = createDockLoad(dockProfile, refPoint ? {...refPoint} : {x: 0, y: 0, z: 0, name: "???"});
-        activeLoad?.table?.destroy();
+        activeLoad?.dispose();
         activeLoad = request;
         controls.replaceChildren();
         content.textContent = "Loading AWACS…";
@@ -563,6 +565,14 @@ a.icon { text-decoration: none !important; }
 
     function createDockLoad(dockProfile, refPoint) {
         let now = Date.now();
+        let disposed = false;
+        let transaction = null;
+
+        function dispose() {
+            disposed = true;
+            if (transaction?.active) transaction.abort();
+            request.table?.destroy();
+        }
 
         function resume(table) {
             const previousNow = now;
@@ -601,18 +611,12 @@ a.icon { text-decoration: none !important; }
             btn.addEventListener("click", (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (e.ctrlKey) {
-                    // set current button filter off
-                    _modifyFilter(table, field, value, false);
-                    // set all others buttons on (in the same group)
-                    const btnGroupId = {"rel": "filtersRel", "type": "filtersType"}[field];
-                    const btns = btnGroupId ? doc.getElementById(btnGroupId) : null;
-                    if (btns) {
-                        // modify filter for all buttons in the same group
-                        btns.querySelectorAll(".tg").forEach((ele) => {
-                            _setButtonState(ele, ele !== btn);
-                        });
-                    }
+                const groupId = {rel: "filtersRel", type: "filtersType"}[field];
+                if (e.ctrlKey && groupId) {
+                    // Each changed button applies or removes its filter exactly once.
+                    doc.getElementById(groupId).querySelectorAll(".tg").forEach(ele => {
+                        _setButtonState(ele, ele !== btn);
+                    });
                 } else {
                     btn.classList.toggle("on");
                     _modifyFilter(table, field, value, btn.classList.contains("on"));
@@ -682,6 +686,7 @@ a.icon { text-decoration: none !important; }
             root.getElementById("reference").textContent = refPoint.name;
             root.getElementById("awacsRefEdit").onclick = setReferencePoint;
             const table = new Tabulator(root.getElementById("awacsTable"), {
+                index: "awacsRowId",
                 popupContainer: dock,
                 data,
                 columns,
@@ -696,7 +701,7 @@ a.icon { text-decoration: none !important; }
         }
 
         function _computeMapLink(row) {
-            if (!row.id || row.x == null) return null;
+            if (row.x == null || row.y == null || row.z == null) return null;
             const fleetLink = (refPoint && refPoint.fid) ? `&fleet=${refPoint.fid}` : '';
             return `/extras/view_universe.php?x=${row.x}&y=${row.y}&z=${row.z}${fleetLink}`;
         }
@@ -867,7 +872,8 @@ a.icon { text-decoration: none !important; }
                 const mapLink = _computeMapLink(row);
                 if (mapLink) {
                     actions.push({
-                        label: `<a href="${escapeHtml(mapLink)}" class="icon">${ICON.Map} Open universe map</a>`,
+                        label: `${ICON.Map} Open universe map`,
+                        action: () => window.open(mapLink, "_blank", "popup,noopener"),
                     });
                 }
                 // 'Launch' menu item
@@ -895,7 +901,36 @@ a.icon { text-decoration: none !important; }
             },
         }
 
+        async function readRecords() {
+            const stores = [];
+            if (dockProfile.colonies) stores.push("colony");
+            if (dockProfile.fleets) stores.push("fleet", "signature", "outpost");
+            if (dockProfile.rps) stores.push("rp");
+            if (dockProfile.colonies || dockProfile.whs) stores.push("wh", "system");
+
+            try {
+                return await db.transaction("r", stores, async tx => {
+                    if (disposed) return;
+                    transaction = tx;
+                    const ids = new Set();
+                    const objects = [];
+                    if (dockProfile.colonies) await addAllColonies(ids, objects);
+                    if (dockProfile.fleets) await addAllFleets(objects);
+                    if (dockProfile.rps) await addAllRallyPoints(objects);
+                    const wormholes = (dockProfile.whs || ids.size) ? await db.wh.toArray() : [];
+                    if (dockProfile.whs) addAllWormholes(wormholes, objects);
+                    const systems = (ids.size || wormholes.length) ? await loadSystems(ids, wormholes) : null;
+                    return {objects, wormholes, systems};
+                });
+            } finally {
+                transaction = null;
+            }
+        }
+
         async function loadAwacsData() {
+            const records = await readRecords();
+            if (disposed) return;
+            const {objects, wormholes, systems} = records;
             // Header tooltips
             const HTT = {
                 REL: "Player relation; (m)e,(f)riend,(n)eutral,(e)nemy",
@@ -904,24 +939,13 @@ a.icon { text-decoration: none !important; }
                 DIR: `O’clock direction from ${escapeHtml(refPoint.name)}; relative vertical direction (in degrees) is in tooltip`,
             };
 
-            // collect objects for the table
-            const systemIdsForPathfinding = new Set();
-            const objects = [];
-            if (dockProfile.colonies) await addAllColonies(systemIdsForPathfinding, objects);
-            if (dockProfile.fleets) await addAllFleets(objects);
-            if (dockProfile.rps) await addAllRallyPoints(objects);
-            const wormholes = (dockProfile.whs || systemIdsForPathfinding.size > 0) ? await db.wh.toArray() : [];
-            if (dockProfile.whs) addAllWormholes(wormholes, objects);
-            // prepare pathfinding
-            let findPath;
-            if (systemIdsForPathfinding.size > 0 || wormholes.length > 0) {
-                findPath = await initializePathfinding(systemIdsForPathfinding, wormholes, [
-                    {id: -1, name: refPoint.name ?? "(start)", x: refPoint.x, y: refPoint.y, z: refPoint.z}
-                ]);
-            }
-            // collect row data
-            const data = [];
-            objects.forEach(item => data.push(_fillFrom(item.type, item.icon, item.object, findPath)));
+            const findPath = systems ? initializePathfinding(systems, wormholes, refPoint) : null;
+            // Game IDs can overlap across stores or be absent on scans and outposts.
+            const data = objects.map((item, index) => {
+                const row = _fillFrom(item.type, item.icon, item.object, findPath);
+                row.awacsRowId = index + 1;
+                return row;
+            });
 
             // define columns
             let columns = [
@@ -960,7 +984,8 @@ a.icon { text-decoration: none !important; }
             return {data, columns};
         }
 
-        return {table: null, loadAwacsData, buildTable, resume, reload: () => reloadDock(dockProfile, refPoint)};
+        const request = {table: null, loadAwacsData, buildTable, resume, dispose, reload: () => reloadDock(dockProfile, refPoint)};
+        return request;
     }
 
     function createMenu(topmenu) {
