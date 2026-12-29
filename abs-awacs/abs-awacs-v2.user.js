@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.11
+// @version      2.0.14
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -115,6 +115,18 @@ a.icon { text-decoration: none !important; }
 
     const host = document.createElement("div");
     const root = host.attachShadow({mode: "open"});
+    // Keep icons in the page DOM to use the game's Font Awesome rules.
+    for (const [action, classes] of [
+        ["reload", "fa fa-sync-alt"],
+        ["hide", "fa fa-minus-square"],
+        ["close", "modal_close fa fa-times-square"],
+    ]) {
+        const icon = document.createElement("span");
+        icon.className = classes;
+        icon.slot = action + "-icon";
+        icon.setAttribute("aria-hidden", "true");
+        host.append(icon);
+    }
     const style = document.createElement("style");
     style.textContent = GM_getResourceText("TABULATOR_CSS") + DOCK_STYLE + `
         :host { all: initial; color-scheme: dark; }
@@ -125,9 +137,18 @@ a.icon { text-decoration: none !important; }
         #dock { border: 1px solid #777; border-radius: 6px; font-size: 13px; }
         #dock:not([hidden]) { display: flex; flex-direction: column; }
         #awacsHead { flex-wrap: wrap; gap: 4px; max-height: 40%; overflow: auto;
+            border-bottom: 1px solid #666;
             cursor: move; user-select: none; touch-action: none; }
         #controls { display: contents; }
         .toplineright { display: flex; gap: 4px; }
+        .toplineright button { display: grid; place-items: center; width: 22px; height: 22px;
+            background: none; border: 0; color: inherit; font-size: 16px; }
+        .toplineright button:hover { color: white; }
+        #close:hover { color: ${MY_RED}; }
+        .toplineright slot::slotted(.fa) {
+            position: static !important; margin: 0 !important; pointer-events: none !important;
+            font-size: inherit !important; color: inherit !important;
+        }
         #content { flex: 1; min-height: 0; }
         .edge { position: absolute; touch-action: none; z-index: 20; }
         .n, .s { left: 0; right: 0; height: 8px; cursor: ns-resize; }
@@ -141,9 +162,9 @@ a.icon { text-decoration: none !important; }
             <div id="awacsHead" class="topline">
                 <div id="controls"></div>
                 <span class="toplineright">
-                    <button class="tg" id="reload">Reload</button>
-                    <button class="tg" id="hide">Hide</button>
-                    <button class="tg" id="close">Close</button>
+                    <button type="button" id="reload" title="Reload data" aria-label="Reload data"><slot name="reload-icon"></slot></button>
+                    <button type="button" id="hide" title="Hide panel" aria-label="Hide panel"><slot name="hide-icon"></slot></button>
+                    <button type="button" id="close" title="Close panel (Esc)" aria-label="Close panel"><slot name="close-icon"></slot></button>
                 </span>
             </div>
             <div id="content"></div>
