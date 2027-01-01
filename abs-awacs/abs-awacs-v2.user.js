@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - AWACS v2 (Dock)
 // @namespace    sk.seko
 // @license      MIT
-// @version      2.0.14
+// @version      2.0.15
 // @description  UI for abs-archivist - display nearest fleets, colonies, rally points in various contexts; uses data produced by abs-archivist
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-awacs/abs-awacs-v2.user.js
@@ -313,11 +313,13 @@ a.icon { text-decoration: none !important; }
     }
 
     function _showSubtype(objType, obj) {
-        return objType === Type.RP ? `Subtype:${RP_SUBTYPES[obj.type] ?? "?"}` : null;
+        return objType === Type.RP ? `Subtype:RP/${RP_SUBTYPES[obj.type] ?? "?"}` : null;
     }
 
-    function _showId(obj) {
-        return obj.id ? `Id:${obj.id}` : null;
+    function _showId(objType, obj) {
+        return objType === Type.Fleet || objType === Type.Colony
+            ? obj.id ? `Id:${obj.id}` : null
+            : null;
     }
 
     function _showSig(obj) {
@@ -785,7 +787,7 @@ a.icon { text-decoration: none !important; }
                 icon: icon,
                 type: objType,
                 name: o.name,
-                comment: _concatStrings(o.location, o.comment, _showSubtype(objType, o), _showId(o), _showSig(o)),
+                comment: _concatStrings(o.location, o.comment, _showSubtype(objType, o), _showId(objType, o), _showSig(o)),
                 navigate: _computeNavigateLink(objType, o),
                 launch: _computeLaunchLink(objType, o),
                 player: o.player,
