@@ -2,7 +2,7 @@
 // @name         AtmoBurn Services - Blueprints Colorizer
 // @namespace    sk.seko
 // @license      MIT
-// @version      0.14.1
+// @version      0.15.1
 // @description  Parses and highlights best/worst/most effective blueprints (per attribute)
 // @updateURL    https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-blueprint-colorizer/abs-blueprint-colorizer.user.js
 // @downloadURL  https://github.com/seko70/tm-atmoburn/raw/refs/heads/main/abs-blueprint-colorizer/abs-blueprint-colorizer.user.js
@@ -143,7 +143,8 @@
         }
 
         function getBlueprintRows() {
-            return byId('midcolumn').querySelectorAll('form > div > div[id] > div:nth-of-type(2) > div');
+            //return byId('midcolumn').querySelectorAll('form > div > div[id] > div:nth-of-type(2) > div');
+            return byId('bpList').querySelectorAll(':scope > div[id] > div:nth-of-type(2) > div');
         }
 
         function getTablePrompts(row) {
@@ -453,6 +454,7 @@
         }
 
         function colorizeBlueprints(parseFn, worseFn) {
+            console.log("colorizeBlueprints", parseFn, worseFn);
             const allRows = getBlueprintRows();
             if (!allRows || allRows.length === 0) return;
             const bpList = [];
